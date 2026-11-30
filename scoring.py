@@ -61,6 +61,30 @@ def load_gtr_dataframe(gt_dir):
     print(df_gtr["seq"])
     return df_gtr
 
+def load_traj(path):
+    # TUM format: t x y z qx qy qz qw, separated by commas or whitespace.
+    # Comment lines ('#') and a header row with column names are skipped.
+    rows = []
+    with open(path) as file:
+        for line in file:
+            parts = line.replace(",", " ").split()
+            if not parts or parts[0].startswith("#"):
+                continue
+            try:
+                row = [float(p) for p in parts]
+            except ValueError:
+                continue # header row with column names
+            if len(row) != 8:
+                raise ValueError(f"expected 8 columns (t x y z qx qy qz qw), got {len(row)}")
+            rows.append(row)
+    data = np.array(rows).reshape(-1, 8)
+
+    # Drop invalid rows (NaN/inf, zero quaternion) and sort by time
+    qnorm = np.linalg.norm(data[:, 4:8], axis=1)
+    data = data[np.all(np.isfinite(data), axis=1) & (qnorm > 1e-9)]
+    data[:, 4:8] /= np.linalg.norm(data[:, 4:8], axis=1, keepdims=True)
+    return data[np.argsort(data[:, 0], kind="stable")]
+
 def calculate_metric(traj_gtr, traj_est):
     metric = metrics.APE(pose_relation=metrics.PoseRelation.translation_part)
     metric.process_data((traj_gtr, traj_est))
@@ -174,6 +198,27 @@ def fig_to_b64(fig):
 ##############
 # EVALUATION #
 ##############
+
+# A sequence counts as completed if the estimate covers at least MIN_COVERAGE of the
+# ground truth time span. Gaps between consecutive poses longer than MAX_GAP count as
+# not covered, so a run that crashes or stops publishing loses that part of the sequence.
+MAX_GAP = 5.0        # [s]
+MIN_COVERAGE = 0.5   # fraction of the ground truth duration
+MIN_POSES = 10       # minimum number of poses for a meaningful SE3 alignment
+GRID_DT = 0.1        # [s] sampling of the ground truth for the penalty
+
+def static_penalty(spline):
+    # ATE of a trajectory that never moves, after the best SE3 alignment (it sits at
+    # the centroid of the ground truth). Failed or diverged runs get this score:
+    # they are no better than not moving at all.
+    grid = np.arange(spline.minTime(), spline.maxTime(), GRID_DT)
+    p_W_B = spline.getPose(grid)[:, 1:4]
+    return float(np.sqrt(np.mean(np.sum((p_W_B - p_W_B.mean(axis=0))**2, axis=1))))
+
+def coverage(test, spline):
+    gaps = np.diff(test)
+    return float(np.sum(gaps[gaps <= MAX_GAP]) / (spline.maxTime() - spline.minTime()))
+
 def evaluate_seq(test, p_West_Best, q_West_Best, T_B_Best, spline):
     R_B_Best = T_B_Best[0:3, 0:3]
     q_Best_B = rotm2quat(R_B_Best.T)
@@ -181,6 +226,11 @@ def evaluate_seq(test, p_West_Best, q_West_Best, T_B_Best, spline):
 
     # Find index of the data that are not in the interval
     inidx = (spline.minTime() <= test) & (test <= spline.maxTime())
+    if np.count_nonzero(inidx) < MIN_POSES:
+        raise ValueError(
+            f"only {np.count_nonzero(inidx)} poses inside the ground truth time range "
+            f"[{spline.minTime():.3f}, {spline.maxTime():.3f}] (timestamps must be UNIX seconds)"
+        )
 
     # Extract the valid SE3 trajetory
     test = test[inidx]
@@ -216,69 +266,100 @@ def evaluate_seq(test, p_West_Best, q_West_Best, T_B_Best, spline):
     # Associate (formality, we have already sampled the gtr using the measurement time)
     traj_est, traj_gtr = sync.associate_trajectories(traj_est, traj_gtr, max_diff=0.1)
 
+    # Align the two trajectories to find the transform between the two world frames
+    # (SLAM starts in its own frame, the gtr is in a global frame). SE3, no scale.
+    R_W_West, p_W_West, scale = traj_est.align(traj_gtr, correct_scale=False)
+
     # Calculate the error
-    rmse = calculate_metric(traj_est, traj_gtr)
+    rmse = calculate_metric(traj_gtr, traj_est)
 
-    return (traj_est, traj_gtr, rmse)
+    return (traj_est, traj_gtr, rmse, coverage(test, spline))
 
-def evaluate_all(input_dir, gt_dir) -> tuple[dict, dict]:    
+def evaluate_all(input_dir, gt_dir) -> tuple[dict, dict]:
     # load gt as dataframe
     df_gtr = load_gtr_dataframe(gt_dir)
-    
-    # enumerate sequences for which gt is available
-    rmse = dict()
-    results = dict()
-    for seq in df_gtr["seq"].to_list():
-        
-        path_to_traj_data = glob.glob(f"{input_dir}/est_{seq}.csv")
-        # path_to_traj_data = glob.glob(f"{gt_dir}/*/sampled_10Hz.csv", recursive=True)
-        xtrz_tf = np.eye(4)
-        traj_data = np.loadtxt(
-            path_to_traj_data[0], 
-            delimiter=",",
-            skiprows=1 # first row containts column names
-        )
-        ts = traj_data[:, 0]
-        pose = traj_data[:, 1:4]
-        quat = traj_data[:, [7, 4, 5, 6]]
 
-        est_traj, gt_traj, err = evaluate_seq(
-            test=ts,                                                # time stamps from SLAM
-            p_West_Best=pose,                                       # pose estimate from SLAM
-            q_West_Best=quat,                                       # quaternion estimate from SLAM
-            T_B_Best=xtrz_tf,                                       # frame rotation
-            spline=df_gtr[df_gtr["seq"] == seq]["spline"].iloc[0]   # turn gt into spline
+    # enumerate sequences for which gt is available
+    scores = dict()
+    details = dict()
+    for seq in sorted(df_gtr["seq"].to_list()):
+        spline = df_gtr[df_gtr["seq"] == seq]["spline"].iloc[0]   # turn gt into spline
+        penalty = static_penalty(spline)
+        ate, cov, status = None, 0.0, ""
+
+        try:
+            path_to_traj_data = os.path.join(input_dir, f"est_{seq}.csv")
+            if not os.path.exists(path_to_traj_data):
+                raise ValueError(f"est_{seq}.csv is missing in the submission")
+            xtrz_tf = np.eye(4)
+            traj_data = load_traj(path_to_traj_data)
+            ts = traj_data[:, 0]
+            pose = traj_data[:, 1:4]
+            quat = traj_data[:, [7, 4, 5, 6]]
+
+            est_traj, gt_traj, ate, cov = evaluate_seq(
+                test=ts,                                                # time stamps from SLAM
+                p_West_Best=pose,                                       # pose estimate from SLAM
+                q_West_Best=quat,                                       # quaternion estimate from SLAM
+                T_B_Best=xtrz_tf,                                       # frame rotation
+                spline=spline
+            )
+        except ValueError as e:
+            status = f"failed: {e}"
+
+        if not status and cov < MIN_COVERAGE:
+            status = f"failed: covers {cov:.0%} of the sequence (minimum {MIN_COVERAGE:.0%})"
+        elif not status and ate > penalty:
+            status = "diverged: ATE above the standing-still penalty"
+
+        scores[seq] = penalty if status else ate
+        details[seq] = dict(score=scores[seq], ate=ate, coverage=cov, penalty=penalty, status=status or "ok")
+        print(f"{seq:24s} score={scores[seq]:8.3f}  ATE={'-' if ate is None else f'{ate:.3f}':>8s}  "
+              f"coverage={cov:4.0%}  {details[seq]['status']}")
+    return scores, details
+
+def details_html(details):
+    rows = ""
+    for seq, d in details.items():
+        ate = "-" if d["ate"] is None else f"{d['ate']:.3f}"
+        rows += (
+            f"<tr><td>{seq}</td><td>{d['score']:.3f}</td><td>{ate}</td>"
+            f"<td>{d['coverage']:.0%}</td><td>{d['penalty']:.2f}</td><td>{d['status']}</td></tr>"
         )
-        rmse[seq] = err
-        results[seq] = (est_traj, gt_traj)
-    return rmse, results
+    return (
+        "<table border='1' cellpadding='4'><tr><th>Sequence</th><th>Score [m]</th><th>ATE [m]</th>"
+        "<th>Coverage</th><th>Penalty [m]</th><th>Status</th></tr>" + rows + "</table>"
+        f"<p>Score = ATE (SE3-aligned, translation RMSE) if the run covers at least {MIN_COVERAGE:.0%} "
+        f"of the sequence (gaps over {MAX_GAP:.0f} s do not count). Failed or diverged runs get the "
+        "penalty: the ATE of a trajectory that does not move.</p>"
+    )
 
 
 def main():
 
-    input_dir = argv[1]
-    output_dir = argv[2]
-
     #########
     # PATHS #
     #########
-    input_dir = os.path.join('/app/input', 'res')    # Input from ingestion program
-    gt_dir = os.path.join('/app/input', 'ref')
-    output_dir = '/app/output/' # To write the scores
+    # Codabench calls: python3 scoring.py $input $output (/app/input, /app/output)
+    root_dir = argv[1] if len(argv) > 1 else '/app/input'
+    output_dir = argv[2] if len(argv) > 2 else '/app/output'
+    input_dir = os.path.join(root_dir, 'res')    # Submission of the participant
+    gt_dir = os.path.join(root_dir, 'ref')       # Ground truth (reference data)
     score_file = os.path.join(output_dir, 'scores.json')          # Scores
     html_file = os.path.join(output_dir, 'detailed_results.html') # Detailed feedback
 
     print_bar()
     print('Evaluation of SLAM.')
-    write_file(html_file, '<h1>Detailed results</h1>') # Create the file to give real-time feedback
-    
 
     # Evaluate
-    scores, results = evaluate_all(input_dir, gt_dir)
+    scores, details = evaluate_all(input_dir, gt_dir)
     print_bar()
     print('Scoring program finished. Writing scores.')
     print(scores)
-    write_file(score_file, json.dumps(scores))
+    with open(score_file, 'w', encoding="utf-8") as f:
+        json.dump(scores, f)
+    with open(html_file, 'w', encoding="utf-8") as f:
+        f.write('<h1>Detailed results</h1>' + details_html(details))
 
     # Create a figure for detailed results
     # figure = fig_to_b64(make_figure(scores))
