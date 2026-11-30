@@ -2,7 +2,7 @@
 <p class="codabench-cta">
   <a class="codabench-button" href="https://www.codabench.org/competitions/16114/" target="_blank" rel="noopener">
     <span>Join the MRCD-challenge on</span>
-    <img src="img/codabench_logo_white.png" alt="Codabench">
+    <img src="img/codabench_logo_black.png" alt="Codabench">
   </a>
 </p>
 
