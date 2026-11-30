@@ -11,6 +11,9 @@ Our contribution includes diverse challenging, high-frequency robot sequences co
 
 ![](photos_resized/laura.png#center)
 
+## News
+* **2026-11-30:** Known issue in the ZED 2 stereo calibration: the rectification (R/P) in the recorded */zed\_node/left\_raw/camera\_info* and */zed\_node/right\_raw/camera\_info* topics is wrong. An interim corrected calibration file is available, see [Known issue: ZED 2 stereo camera_info (interim)](./user-guide.md#known-issue-zed-2-stereo-camera_info-interim). Bags with corrected camera_info will follow with MRCD v2.0.
+
 ## Dataset Content
 MRCD provides several ROS2 bag files that include various sensor modalities:
 
