@@ -58,7 +58,7 @@ Grove Counterclockwise follows the same trajectory as Grove Clockwise but in opp
 
 | Lighweight | Original | Continuous Spline GT | 10Hz Sampled GT |
 |-|-|-|-|
-| [2.41 GB (6.6 GB)](https://tore.tuhh.de/bitstreams/de6ec73d-b4d9-4482-88ce-243e17ec66f5/downloads)| [73.28 GB (155.0 GB)](https://tore.tuhh.de/bitstreams/7973df04-3fa9-4a9f-82dd-0e722b914220/download)| [5.09 MB](https://tore.tuhh.de/bitstreams/a1c68c60-f323-42ec-b421-c36020b2fc74/download) |  [280.34 KB](https://tore.tuhh.de/bitstreams/19ba46a3-0dd9-4d5e-8ab3-f0c8bd156e17/download) | 
+| [2.41 GB (6.6 GB)](https://tore.tuhh.de/bitstreams/de6ec73d-b4d9-4482-88ce-243e17ec66f5/download)| [73.28 GB (155.0 GB)](https://tore.tuhh.de/bitstreams/7973df04-3fa9-4a9f-82dd-0e722b914220/download)| [5.09 MB](https://tore.tuhh.de/bitstreams/a1c68c60-f323-42ec-b421-c36020b2fc74/download) |  [280.34 KB](https://tore.tuhh.de/bitstreams/19ba46a3-0dd9-4d5e-8ab3-f0c8bd156e17/download) | 
 
 ---
 
