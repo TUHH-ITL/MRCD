@@ -50,9 +50,9 @@ Our dataset was recorded in ROS2 Humble. We recorded a total of 11 sequences in 
 |
 |*/zed\_node/imu/data\_raw*| [sensor\_msgs/msg/Imu](https://docs.ros.org/en/noetic/api/sensor_msgs/html/msg/Imu.html) | 200  
 |*/zed\_node/imu/mag*| [sensor\_msgs/msg/MagneticField](https://docs.ros.org/en/noetic/api/sensor_msgs/html/msg/MagneticField.html) | 50  
-|*/zed\_node/left\_raw/camera\_info*| [sensor\_msgs/msg/ CameraInfo](https://docs.ros.org/en/noetic/api/sensor_msgs/html/msg/CameraInfo.html) | 30  
+|*/zed\_node/left\_raw/camera\_info* ([see known issue](#known-issue-zed-2-stereo-camera_info-interim))| [sensor\_msgs/msg/ CameraInfo](https://docs.ros.org/en/noetic/api/sensor_msgs/html/msg/CameraInfo.html) | 30  
 |*/zed\_node/left\_raw/image\_raw\_color*| [sensor\_msgs/msg/Image](https://docs.ros.org/en/noetic/api/sensor_msgs/html/msg/Image.html) | 30  
-|*/zed\_node/right\_raw/camera\_info*| [sensor\_msgs/msg/ CameraInfo](https://docs.ros.org/en/noetic/api/sensor_msgs/html/msg/CameraInfo.html) | 30  
+|*/zed\_node/right\_raw/camera\_info* ([see known issue](#known-issue-zed-2-stereo-camera_info-interim))| [sensor\_msgs/msg/ CameraInfo](https://docs.ros.org/en/noetic/api/sensor_msgs/html/msg/CameraInfo.html) | 30  
 |*/zed\_node/right\_raw/image\_raw\_color*| [sensor\_msgs/msg/Image](https://docs.ros.org/en/noetic/api/sensor_msgs/html/msg/Image.html) | 30  
 |*/zed\_node/odom*| [nav\_msgs/msg/Odometry](https://docs.ros.org/en/noetic/api/nav_msgs/html/msg/Odometry.html) | 30  
 |*/zed\_node/path\_map*| [nav\_msgs/msg/Path](https://docs.ros.org/en/noetic/api/nav_msgs/html/msg/Path.html) | 2  
@@ -60,6 +60,17 @@ Our dataset was recorded in ROS2 Humble. We recorded a total of 11 sequences in 
 |*/zed\_node/point\_cloud/cloud\_registered*| [sensor\_msgs/msg/PointCloud2](https://docs.ros.org/en/noetic/api/sensor_msgs/html/msg/PointCloud2.html) | 10  
 |*/zed\_node/pose*| [geometry\_msgs/msg/PoseStamped](https://docs.ros.org/en/noetic/api/geometry_msgs/html/msg/PoseStamped.html) | 30  
 |*/zed\_node/pose\_with\_covariance*| [geometry\_msgs/msg/PoseWithCovarianceStamped](https://docs.ros.org/en/noetic/api/geometry_msgs/html/msg/PoseWithCovarianceStamped.html) | 30  
+
+### Known issue: ZED 2 stereo camera_info (interim)
+**Interim note, valid until the MRCD v2.0 bags with corrected camera_info are uploaded.** In all sequences, the topics */zed\_node/left\_raw/camera\_info* and */zed\_node/right\_raw/camera\_info* contain a wrong stereo rectification in R and P: the left-to-right rotation was written with permuted axes. K (intrinsics) and D (distortion) are correct and identical to the ZED 2 factory calibration of the camera. Rectifying with the recorded R/P leaves 9.4-10.8 px vertical disparity between the left and right images in every sequence (also at standstill, so this is not a timing issue), which degrades stereo matching, stereo depth and stereo VO/SLAM that use the recorded R/P.
+
+As an interim fix, please use the corrected calibration file [zed2_stereo_corrected.yaml](./calibration/zed2_stereo_corrected.yaml). It keeps K, D and the 0.1208 m baseline; only the left-to-right rotation was re-estimated from the MRCD images (SIFT matches on time-identical left/right frames from all sequences, essential matrix, then OpenCV `stereoRectify`). The correction is small, about (0.263, -0.378, -0.064) deg, and after rectification with the corrected R/P the vertical disparity is 0.0-0.2 px median (MAD 0.3 px) in every sequence. Take K, D, R and P per camera from the file instead of the recorded camera_info, e.g. for OpenCV:
+
+```
+cv2.initUndistortRectifyMap(K, D, R, P[:, :3], (1280, 720), cv2.CV_32FC1)
+```
+
+Alternatively, republish camera_info with these values. The rectified images then share fx = fy = 531.832, cx = 709.717, cy = 357.156 and a baseline of 0.1208 m.
 
 ---
 
