@@ -49,6 +49,10 @@
     <li class="toctree-l2"><a class="reference internal" href="#ros2-tf-tree">ROS2 TF-Tree</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#available-topics">Available Topics</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#known-issue-zed-2-stereo-camera_info-interim">Known issue: ZED 2 stereo camera_info (interim)</a>
+    </li>
+        </ul>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#ground-truth">Ground Truth</a>
     </li>
@@ -274,7 +278,7 @@
 <td>50</td>
 </tr>
 <tr>
-<td><em>/zed_node/left_raw/camera_info</em></td>
+<td><em>/zed_node/left_raw/camera_info</em> (<a href="#known-issue-zed-2-stereo-camera_info-interim">see known issue</a>)</td>
 <td><a href="https://docs.ros.org/en/noetic/api/sensor_msgs/html/msg/CameraInfo.html">sensor_msgs/msg/ CameraInfo</a></td>
 <td>30</td>
 </tr>
@@ -284,7 +288,7 @@
 <td>30</td>
 </tr>
 <tr>
-<td><em>/zed_node/right_raw/camera_info</em></td>
+<td><em>/zed_node/right_raw/camera_info</em> (<a href="#known-issue-zed-2-stereo-camera_info-interim">see known issue</a>)</td>
 <td><a href="https://docs.ros.org/en/noetic/api/sensor_msgs/html/msg/CameraInfo.html">sensor_msgs/msg/ CameraInfo</a></td>
 <td>30</td>
 </tr>
@@ -325,6 +329,12 @@
 </tr>
 </tbody>
 </table>
+<h3 id="known-issue-zed-2-stereo-camera_info-interim">Known issue: ZED 2 stereo camera_info (interim)</h3>
+<p><strong>Interim note, valid until the MRCD v2.0 bags with corrected camera_info are uploaded.</strong> In all sequences, the topics <em>/zed_node/left_raw/camera_info</em> and <em>/zed_node/right_raw/camera_info</em> contain a wrong stereo rectification in R and P: the left-to-right rotation was written with permuted axes. K (intrinsics) and D (distortion) are correct and identical to the ZED 2 factory calibration of the camera. Rectifying with the recorded R/P leaves 9.4-10.8 px vertical disparity between the left and right images in every sequence (also at standstill, so this is not a timing issue), which degrades stereo matching, stereo depth and stereo VO/SLAM that use the recorded R/P.</p>
+<p>As an interim fix, please use the corrected calibration file <a href="../calibration/zed2_stereo_corrected.yaml">zed2_stereo_corrected.yaml</a>. It keeps K, D and the 0.1208 m baseline; only the left-to-right rotation was re-estimated from the MRCD images (SIFT matches on time-identical left/right frames from all sequences, essential matrix, then OpenCV <code>stereoRectify</code>). The correction is small, about (0.263, -0.378, -0.064) deg, and after rectification with the corrected R/P the vertical disparity is 0.0-0.2 px median (MAD 0.3 px) in every sequence. Take K, D, R and P per camera from the file instead of the recorded camera_info, e.g. for OpenCV:</p>
+<pre><code>cv2.initUndistortRectifyMap(K, D, R, P[:, :3], (1280, 720), cv2.CV_32FC1)
+</code></pre>
+<p>Alternatively, republish camera_info with these values. The rectified images then share fx = fy = 531.832, cx = 709.717, cy = 357.156 and a baseline of 0.1208 m.</p>
 <hr>
 <h2 id="ground-truth">Ground Truth</h2>
 <p>As you see in the table above, MRCD contains a topic for discrete gound truth. Our ground truth is based on B-splines (for further information we recommend the works of <a href="https://openaccess.thecvf.com/content_CVPR_2020/papers/Sommer_Efficient_Derivative_Computation_for_Cumulative_B-Splines_on_Lie_Groups_CVPR_2020_paper.pdf">Sommer &amp; Usenko</a> and <a href="https://mcdviral.github.io/images/bspline_technical_note.pdf">Nguyen</a>). The ground truth describes the transformation between frames <code>map</code> and <code>base_link</code>, but is published on a separate topic to avoid transformation conflicts with SLAM outputs. For external downloads, both continuous- and discrete-time ground truth sampled with 10 Hz, please visit our <a href="../download/#sequences">Download</a> page.</p>
