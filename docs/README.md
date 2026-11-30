@@ -1,4 +1,11 @@
 # [MRCD: Mobile Robot Campus Dataset](https://TUHH-ITL.github.io/MRCD)
+<p class="codabench-cta">
+  <a class="codabench-button" href="https://www.codabench.org/competitions/16114/" target="_blank" rel="noopener">
+    <span>Join the MRCD-challenge on</span>
+    <img src="img/codabench_logo_white.png" alt="Codabench">
+  </a>
+</p>
+
 The Mobile Robot Campus Dataset (MRCD) presents a novel outdoor SLAM challenge dedicated to testing, evaluating, and developing SOTA algorithms.
 Our contribution includes diverse challenging, high-frequency robot sequences collected with a wheeled delivery robot, an commnunity-driven competition for modern SLAM algorithms and a qualitive benchmark of exisiting ROS2-based SLAM algorithms available online. With MRCD, we aim to contribute to the ongoing development of SLAM algorithms highlighting existing limitations and challenges, in particular related to ROS2 implementations, and hope to address open problems, issues, and challenges in a collaborative fashion.   
 

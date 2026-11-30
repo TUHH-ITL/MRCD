@@ -30,3 +30,33 @@ img[src*='#left'] {
     margin-right: auto;
     width: 40%;
 }
+
+/* Codabench challenge button on the home page */
+.codabench-cta {
+  margin: 0.5em 0 1.5em 0;
+}
+a.codabench-button,
+a.codabench-button:visited {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6em;
+  padding: 0.6em 1.2em;
+  background-color: #e65c00;
+  color: #fff;
+  font-size: 1.1em;
+  font-weight: bold;
+  border-radius: 6px;
+  text-decoration: none;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+}
+a.codabench-button:hover,
+a.codabench-button:focus {
+  background-color: #c24e00;
+  color: #fff;
+}
+a.codabench-button img {
+  height: 1.6em;
+  width: auto;
+  margin: 0;
+}
